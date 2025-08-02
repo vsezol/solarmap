@@ -388,8 +388,11 @@ export class VideoPlayer {
   nextFrame(): void {
     if (this.#frames.length === 0) return;
 
-    this.#currentFrame = (this.#currentFrame + 1) % this.#frames.length;
-    this.#renderFrame();
+    // Don't loop - stop at the last frame
+    if (this.#currentFrame < this.#frames.length - 1) {
+      this.#currentFrame++;
+      this.#renderFrame();
+    }
   }
 
   previousFrame(): void {
@@ -451,27 +454,14 @@ export class VideoPlayer {
 
     this.#intervalId = setInterval(() => {
       if (this.#running) {
-        this.nextFrame();
-
-        // Loop the video automatically
-        if (this.#currentFrame === 0) {
-          // Video completed one loop - restart audio sync
-          const currentTime = Date.now();
-          const videoDuration = this.#frames.length * frameDuration;
-          this.#startTime = currentTime;
-
-          if (this.#hasAudio && existsSync(this.#audioFile)) {
-            if (this.#audioProcess) {
-              this.#audioProcess.kill();
-              this.#audioProcess = undefined;
-            }
-            setTimeout(() => {
-              if (this.#running) {
-                this.#playAudio();
-              }
-            }, this.#audioStartDelay);
-          }
+        // Check if we're at the last frame before advancing
+        if (this.#currentFrame === this.#frames.length - 1) {
+          // We've reached the end - stop the video
+          this.stop();
+          return;
         }
+
+        this.nextFrame();
       }
     }, frameDuration);
   }

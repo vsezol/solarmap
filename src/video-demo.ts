@@ -82,10 +82,7 @@ console.log("Video will load and play automatically with synchronized audio");
 // Start animation loop
 animate();
 
-// Auto-load and play video after 1 second
-setTimeout(() => {
-  autoStartVideo();
-}, 1000);
+autoStartVideo();
 
 // Cleanup on process termination
 process.on("SIGINT", () => {
