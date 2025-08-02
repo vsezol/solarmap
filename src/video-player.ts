@@ -37,6 +37,10 @@ export class VideoPlayer {
   #hasAudio: boolean = false;
   #audioFile: string = "";
   #startTime: number = 0;
+  #audioStartDelay: number = 0; // Delay for audio sync
+
+  // Display modes
+  #grayscaleMode: boolean = false;
 
   // RGB color palette for terminal colors (more realistic values)
   #colorPalette: Record<Color, [number, number, number]> = {
@@ -50,6 +54,9 @@ export class VideoPlayer {
     white: [192, 192, 192],
     default: [128, 128, 128],
   };
+
+  // Grayscale palette
+  #grayscalePalette: Color[] = ["black", "default", "white"];
 
   constructor(canvas: Canvas) {
     this.#canvas = canvas;
@@ -84,6 +91,18 @@ export class VideoPlayer {
     }
   }
 
+  get grayscaleMode(): boolean {
+    return this.#grayscaleMode;
+  }
+
+  set grayscaleMode(value: boolean) {
+    this.#grayscaleMode = value;
+    // Re-render current frame with new mode
+    if (this.#frames.length > 0) {
+      this.#renderFrame();
+    }
+  }
+
   async loadVideo(
     videoPath: string,
     targetWidth?: number,
@@ -94,11 +113,22 @@ export class VideoPlayer {
         const width = targetWidth || this.#canvas.width;
         const height = targetHeight || this.#canvas.height;
 
-        // First, extract audio from video
+        console.log("Loading video frames...");
+        const frameLoadStart = Date.now();
+
+        // First, extract video frames
+        await this.#extractVideoFrames(videoPath, width, height);
+
+        const frameLoadTime = Date.now() - frameLoadStart;
+        console.log(`Frame loading took: ${frameLoadTime}ms`);
+
+        // Then extract audio from video
         await this.#extractAudio(videoPath);
 
-        // Then extract video frames
-        await this.#extractVideoFrames(videoPath, width, height);
+        // Calculate audio delay based on frame loading time and processing
+        // Add extra buffer to ensure video starts first
+        this.#audioStartDelay = Math.max(frameLoadTime * 0.1, 200); // At least 200ms delay
+        console.log(`Audio will start with ${this.#audioStartDelay}ms delay`);
 
         resolve();
       } catch (error) {
@@ -167,6 +197,8 @@ export class VideoPlayer {
         videoPath,
         "-vf",
         `scale=${width}:${height}:flags=lanczos`,
+        "-r", // Set frame rate
+        this.#fps.toString(),
         "-f",
         "rawvideo",
         "-pix_fmt",
@@ -187,7 +219,7 @@ export class VideoPlayer {
           const frameBuffer = buffer.subarray(0, frameSize);
           buffer = buffer.subarray(frameSize);
 
-          // Convert RGB frame to grayscale for terminal display
+          // Convert RGB frame to pixel data
           const frame = this.#convertToPixels(frameBuffer, width, height);
           this.#frames.push(frame);
         }
@@ -227,9 +259,17 @@ export class VideoPlayer {
   }
 
   #findClosestColor(r: number, g: number, b: number): Color {
-    // First check if pixel is very dark or very bright
+    // Calculate brightness for grayscale mode
     const brightness = 0.299 * r + 0.587 * g + 0.114 * b;
 
+    if (this.#grayscaleMode) {
+      // Grayscale mode - use defined palette
+      if (brightness < 85) return this.#grayscalePalette[0]; // "black"
+      if (brightness > 170) return this.#grayscalePalette[2]; // "white"
+      return this.#grayscalePalette[1]; // "default" (gray)
+    }
+
+    // Color mode - original logic
     if (brightness < 32) return "black";
     if (brightness > 224) return "white";
 
@@ -285,12 +325,17 @@ export class VideoPlayer {
     this.#currentFrame = 0;
     this.#startTime = Date.now();
 
-    // Start audio playback if available
-    if (this.#hasAudio && existsSync(this.#audioFile)) {
-      this.#playAudio();
-    }
-
+    // Start video first
     this.#startInterval();
+
+    // Start audio with delay for synchronization
+    if (this.#hasAudio && existsSync(this.#audioFile)) {
+      setTimeout(() => {
+        if (this.#running) {
+          this.#playAudio();
+        }
+      }, this.#audioStartDelay);
+    }
   }
 
   #playAudio(): void {
@@ -374,6 +419,9 @@ export class VideoPlayer {
     const frame = this.#frames[this.#currentFrame];
     if (!frame) return;
 
+    // Don't clear canvas - preserve original behavior
+    // Only clear if explicitly needed for performance
+
     // Render each pixel using RGB color matching
     for (let y = 0; y < frame.height; y++) {
       for (let x = 0; x < frame.width; x++) {
@@ -399,14 +447,19 @@ export class VideoPlayer {
       clearInterval(this.#intervalId);
     }
 
+    const frameDuration = 1000 / this.#fps;
+
     this.#intervalId = setInterval(() => {
       if (this.#running) {
         this.nextFrame();
 
         // Loop the video automatically
         if (this.#currentFrame === 0) {
-          // Video completed one loop - restart audio if needed
-          this.#startTime = Date.now();
+          // Video completed one loop - restart audio sync
+          const currentTime = Date.now();
+          const videoDuration = this.#frames.length * frameDuration;
+          this.#startTime = currentTime;
+
           if (this.#hasAudio && existsSync(this.#audioFile)) {
             if (this.#audioProcess) {
               this.#audioProcess.kill();
@@ -416,16 +469,38 @@ export class VideoPlayer {
               if (this.#running) {
                 this.#playAudio();
               }
-            }, 50);
+            }, this.#audioStartDelay);
           }
         }
       }
-    }, 1000 / this.#fps);
+    }, frameDuration);
   }
 
   #restartInterval(): void {
     if (this.#running) {
       this.#startInterval();
+    }
+  }
+
+  // Toggle display mode
+  toggleDisplayMode(): void {
+    this.#grayscaleMode = !this.#grayscaleMode;
+    console.log(`Display mode: ${this.#grayscaleMode ? "Grayscale" : "Color"}`);
+
+    // Re-render current frame with new mode
+    if (this.#frames.length > 0) {
+      this.#renderFrame();
+    }
+  }
+
+  // Set display mode explicitly
+  setDisplayMode(grayscale: boolean): void {
+    this.#grayscaleMode = grayscale;
+    console.log(`Display mode: ${this.#grayscaleMode ? "Grayscale" : "Color"}`);
+
+    // Re-render current frame with new mode
+    if (this.#frames.length > 0) {
+      this.#renderFrame();
     }
   }
 
