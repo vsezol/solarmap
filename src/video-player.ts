@@ -27,6 +27,7 @@ export class VideoPlayer {
   #frames: VideoFrame[] = [];
   #currentFrame: number = 0;
   #fps: number = 24;
+  #realFps: number = 24; // Реальный FPS видео
   #canvas: Canvas;
   #tempDir: string;
   #intervalId: NodeJS.Timeout | undefined;
@@ -37,6 +38,7 @@ export class VideoPlayer {
   #hasAudio: boolean = false;
   #audioFile: string = "";
   #startTime: number = 0;
+  #videoStartTime: number = 0; // Время начала видео для синхронизации
 
   // RGB color palette for terminal colors (more realistic values)
   #colorPalette: Record<Color, [number, number, number]> = {
@@ -94,11 +96,14 @@ export class VideoPlayer {
         const width = targetWidth || this.#canvas.width;
         const height = targetHeight || this.#canvas.height;
 
-        // First, extract audio from video
-        await this.#extractAudio(videoPath);
+        // Сначала получаем реальный FPS видео
+        await this.#extractVideoInfo(videoPath);
 
-        // Then extract video frames
-        await this.#extractVideoFrames(videoPath, width, height);
+        // Затем извлекаем аудио и кадры параллельно
+        await Promise.all([
+          this.#extractAudio(videoPath),
+          this.#extractVideoFrames(videoPath, width, height),
+        ]);
 
         resolve();
       } catch (error) {
@@ -216,13 +221,85 @@ export class VideoPlayer {
     });
   }
 
+  async #extractVideoInfo(videoPath: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      // Получаем информацию о видео, включая FPS
+      const ffprobeArgs = [
+        "-v",
+        "quiet",
+        "-print_format",
+        "json",
+        "-show_streams",
+        "-select_streams",
+        "v:0",
+        videoPath,
+      ];
+
+      const process = spawn("ffprobe", ffprobeArgs);
+      let output = "";
+
+      process.stdout?.on("data", (data) => {
+        output += data.toString();
+      });
+
+      process.on("close", (code) => {
+        if (code === 0) {
+          try {
+            const info = JSON.parse(output);
+            const videoStream = info.streams[0];
+
+            // Извлекаем FPS из r_frame_rate
+            if (videoStream.r_frame_rate) {
+              const [num, den] = videoStream.r_frame_rate
+                .split("/")
+                .map(Number);
+              this.#realFps = den > 0 ? num / den : 24;
+            } else if (videoStream.avg_frame_rate) {
+              const [num, den] = videoStream.avg_frame_rate
+                .split("/")
+                .map(Number);
+              this.#realFps = den > 0 ? num / den : 24;
+            }
+
+            console.log(`Video FPS: ${this.#realFps}`);
+            this.#fps = this.#realFps; // Используем реальный FPS
+            resolve();
+          } catch (error) {
+            console.warn("Failed to parse video info, using default FPS");
+            resolve();
+          }
+        } else {
+          console.warn("Failed to get video info, using default FPS");
+          resolve();
+        }
+      });
+
+      process.on("error", (error) => {
+        console.warn("ffprobe not available, using default FPS");
+        resolve();
+      });
+    });
+  }
+
   #convertToPixels(
     frameBuffer: Buffer,
     width: number,
     height: number
   ): VideoFrame {
-    // Store RGB data directly (3 bytes per pixel)
-    const data = new Uint8Array(frameBuffer);
+    // Convert RGB to grayscale and create pixel data
+    const data = new Uint8Array(width * height);
+
+    for (let i = 0; i < width * height; i++) {
+      const pixelIndex = i * 3;
+      const r = frameBuffer[pixelIndex];
+      const g = frameBuffer[pixelIndex + 1];
+      const b = frameBuffer[pixelIndex + 2];
+
+      // Convert to grayscale using luminance formula
+      const grayscale = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
+      data[i] = grayscale;
+    }
+
     return { data, width, height };
   }
 
@@ -284,13 +361,17 @@ export class VideoPlayer {
     this.#running = true;
     this.#currentFrame = 0;
     this.#startTime = Date.now();
+    this.#videoStartTime = Date.now();
 
-    // Start audio playback if available
+    // Отображаем первый кадр сразу
+    this.#renderFrame();
+
+    // Стартуем аудио и видео одновременно
     if (this.#hasAudio && existsSync(this.#audioFile)) {
       this.#playAudio();
     }
 
-    this.#startInterval();
+    this.#startTimeBasedPlayback();
   }
 
   #playAudio(): void {
@@ -374,58 +455,71 @@ export class VideoPlayer {
     const frame = this.#frames[this.#currentFrame];
     if (!frame) return;
 
-    // Render each pixel using RGB color matching
+    // Render each pixel using grayscale mapping
     for (let y = 0; y < frame.height; y++) {
       for (let x = 0; x < frame.width; x++) {
-        const pixelIndex = (y * frame.width + x) * 3;
-        const r = frame.data[pixelIndex];
-        const g = frame.data[pixelIndex + 1];
-        const b = frame.data[pixelIndex + 2];
+        const pixelIndex = y * frame.width + x;
+        const pixelValue = frame.data[pixelIndex];
 
-        // Calculate brightness to determine if pixel should be rendered
-        const brightness = 0.299 * r + 0.587 * g + 0.114 * b;
+        // Only draw pixels that are bright enough (threshold for visibility)
+        if (pixelValue > 20) {
+          // Map grayscale to black/gray/white
+          let color: Color = "black";
+          if (pixelValue > 170) color = "white";
+          else if (pixelValue > 85) color = "default"; // gray
+          else color = "black";
 
-        // Only render pixels that are bright enough
-        if (brightness > 20) {
-          const color = this.#findClosestColor(r, g, b);
           this.#canvas.set(x, y, color);
         }
       }
     }
   }
 
-  #startInterval(): void {
+  #startTimeBasedPlayback(): void {
     if (this.#intervalId) {
       clearInterval(this.#intervalId);
     }
 
+    // Используем более частые проверки для точной синхронизации
     this.#intervalId = setInterval(() => {
-      if (this.#running) {
-        this.nextFrame();
+      if (!this.#running) return;
 
-        // Loop the video automatically
-        if (this.#currentFrame === 0) {
-          // Video completed one loop - restart audio if needed
-          this.#startTime = Date.now();
+      const elapsed = Date.now() - this.#videoStartTime;
+      const expectedFrame = Math.floor((elapsed / 1000) * this.#realFps);
+      const targetFrame = expectedFrame % this.#frames.length;
+
+      // Обновляем кадр только если нужно
+      if (targetFrame !== this.#currentFrame) {
+        this.#currentFrame = targetFrame;
+        this.#renderFrame();
+
+        // Если видео закончилось и начинается заново
+        if (
+          expectedFrame >= this.#frames.length &&
+          Math.floor(expectedFrame / this.#frames.length) >
+            Math.floor((expectedFrame - 1) / this.#frames.length)
+        ) {
+          // Перезапускаем аудио для нового цикла
           if (this.#hasAudio && existsSync(this.#audioFile)) {
             if (this.#audioProcess) {
               this.#audioProcess.kill();
               this.#audioProcess = undefined;
             }
+            this.#videoStartTime = Date.now(); // Сбрасываем время для нового цикла
             setTimeout(() => {
               if (this.#running) {
                 this.#playAudio();
               }
-            }, 50);
+            }, 10);
           }
         }
       }
-    }, 1000 / this.#fps);
+    }, 16); // ~60 FPS для плавной синхронизации
   }
 
   #restartInterval(): void {
     if (this.#running) {
-      this.#startInterval();
+      this.#startTimeBasedPlayback();
     }
   }
 

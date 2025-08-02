@@ -36,7 +36,7 @@ const animate = (): void => {
 async function autoStartVideo(): Promise<void> {
   try {
     // Auto-load demo video
-    const videoPath = path.join(__dirname, "..", "media", "test1.mov");
+    const videoPath = path.join(__dirname, "..", "media", "niga.mov");
 
     console.log("Loading video file:", videoPath);
     console.log("Extracting video frames and audio track...");
