@@ -2,6 +2,7 @@
 
 import { Canvas } from "./canvas.js";
 import { getSettings } from "./get-settings.js";
+import { Keyboard } from "./keyboard.js";
 import { Terminal } from "./terminal.js";
 import { VideoPlayer } from "./video-player.js";
 import path from "path";
@@ -10,8 +11,11 @@ import { fileURLToPath } from "url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+const videoPathArg = process.argv[2];
+
 const settings = getSettings();
 const terminal = new Terminal();
+const keyboard = new Keyboard();
 
 let canvas = new Canvas();
 let videoPlayer = new VideoPlayer(canvas);
@@ -20,6 +24,14 @@ let videoPlayer = new VideoPlayer(canvas);
 terminal.onResize(() => {
   canvas = new Canvas();
   videoPlayer = new VideoPlayer(canvas);
+});
+
+keyboard.on((key) => {
+  switch (key) {
+    case "c":
+      videoPlayer.toggleDisplayMode();
+      break;
+  }
 });
 
 const animate = (): void => {
@@ -36,7 +48,7 @@ const animate = (): void => {
 async function autoStartVideo(): Promise<void> {
   try {
     // Auto-load demo video
-    const videoPath = path.join(__dirname, "..", "media", "niga.mov");
+    const videoPath = path.join(process.cwd(), videoPathArg);
 
     console.log("Loading video file:", videoPath);
     console.log("Extracting video frames and audio track...");
@@ -56,7 +68,7 @@ async function autoStartVideo(): Promise<void> {
       error instanceof Error ? error.message : String(error)
     );
     console.error(
-      "Make sure ffmpeg is installed and video file exists at: ./media/demo.mp4"
+      `Make sure ffmpeg is installed and video file exists at: ${videoPathArg}`
     );
   }
 }

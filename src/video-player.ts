@@ -40,7 +40,7 @@ export class VideoPlayer {
   #audioStartDelay: number = 0; // Delay for audio sync
 
   // Display modes
-  #grayscaleMode: boolean = false;
+  #grayscaleMode: boolean = true;
 
   // RGB color palette for terminal colors (more realistic values)
   #colorPalette: Record<Color, [number, number, number]> = {
