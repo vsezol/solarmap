@@ -14,19 +14,19 @@ export class VideoGrid {
   #items: GridItem[] = [];
   #selectedIndex: number = 0;
   #scrollOffset: number = 0;
-  #itemsPerRow: number = 2;
-  #itemHeight: number = 12;
+  #itemsPerRow: number = 1;
+  #itemHeight: number = 50;
   #itemWidth: number;
   #maxVisibleRows: number;
-  #thumbnailWidth: number = 32;
-  #thumbnailHeight: number = 24;
+  #thumbnailWidth: number = 160;
+  #thumbnailHeight: number = 120;
   #loadingThumbnails: Set<string> = new Set();
 
   constructor(canvas: Canvas, tempDir: string) {
     this.#canvas = canvas;
     this.#imageRenderer = new ImageRenderer(tempDir);
-    this.#itemWidth = Math.floor(canvas.width / this.#itemsPerRow) - 4;
-    this.#maxVisibleRows = Math.floor(canvas.height / this.#itemHeight) - 2;
+    this.#itemWidth = canvas.width - 4;
+    this.#maxVisibleRows = 1; // Показываем только 1 видео за раз
   }
 
   async setItems(items: YouTubeVideoPreview[]): Promise<void> {
@@ -46,38 +46,27 @@ export class VideoGrid {
   }
 
   moveUp(): void {
-    if (this.#selectedIndex >= this.#itemsPerRow) {
-      this.#selectedIndex -= this.#itemsPerRow;
-      this.#updateSelection();
-      this.#updateScroll();
-    }
-  }
-
-  moveDown(): void {
-    if (this.#selectedIndex + this.#itemsPerRow < this.#items.length) {
-      this.#selectedIndex += this.#itemsPerRow;
-      this.#updateSelection();
-      this.#updateScroll();
-    }
-  }
-
-  moveLeft(): void {
-    if (this.#selectedIndex % this.#itemsPerRow > 0) {
+    if (this.#selectedIndex > 0) {
       this.#selectedIndex--;
       this.#updateSelection();
       this.#updateScroll();
     }
   }
 
-  moveRight(): void {
-    if (
-      this.#selectedIndex % this.#itemsPerRow < this.#itemsPerRow - 1 &&
-      this.#selectedIndex + 1 < this.#items.length
-    ) {
+  moveDown(): void {
+    if (this.#selectedIndex < this.#items.length - 1) {
       this.#selectedIndex++;
       this.#updateSelection();
       this.#updateScroll();
     }
+  }
+
+  moveLeft(): void {
+    // Не используется в режиме одного видео
+  }
+
+  moveRight(): void {
+    // Не используется в режиме одного видео
   }
 
   #updateSelection(): void {
@@ -87,15 +76,10 @@ export class VideoGrid {
   }
 
   #updateScroll(): void {
-    const selectedRow = Math.floor(this.#selectedIndex / this.#itemsPerRow);
+    // Показываем только выбранное видео
+    this.#scrollOffset = this.#selectedIndex;
 
-    if (selectedRow < this.#scrollOffset) {
-      this.#scrollOffset = selectedRow;
-    } else if (selectedRow >= this.#scrollOffset + this.#maxVisibleRows) {
-      this.#scrollOffset = selectedRow - this.#maxVisibleRows + 1;
-    }
-
-    // Load thumbnails for newly visible items
+    // Load thumbnail for current item
     this.#loadVisibleThumbnails();
   }
 
@@ -112,7 +96,9 @@ export class VideoGrid {
         item.thumbnail
       ) {
         this.#loadingThumbnails.add(item.id);
-        console.log(`🔄 Loading thumbnail for "${item.title}": ${item.thumbnail}`);
+        console.log(
+          `🔄 Loading thumbnail for "${item.title}": ${item.thumbnail}`
+        );
 
         try {
           // Load thumbnail image
@@ -148,37 +134,30 @@ export class VideoGrid {
       "yellow"
     );
 
-    // Grid
-    const startY = 6;
+    // Single video centered on screen
     const visibleItems = this.#getVisibleItems();
 
-    visibleItems.forEach((item, index) => {
-      const row = Math.floor(index / this.#itemsPerRow);
-      const col = index % this.#itemsPerRow;
+    if (visibleItems.length > 0) {
+      const item = visibleItems[0];
 
-      const x = 2 + col * (this.#itemWidth + 4);
-      const y = startY + row * this.#itemHeight;
+      // Center the video item on screen
+      const x = 2;
+      const y = 6;
 
       this.#renderVideoItem(item, x, y);
-    });
-
-    // Scrollbar
-    if (this.#items.length > this.#maxVisibleRows * this.#itemsPerRow) {
-      this.#renderScrollbar();
     }
 
-    // Status bar
+    // Status bar - показываем текущее видео
     const statusY = this.#canvas.height - 2;
     const statusText = `${this.#selectedIndex + 1}/${
       this.#items.length
-    } videos`;
+    } videos - Use ↑↓ to navigate`;
     this.#canvas.text(2, statusY, statusText, "white");
   }
 
   #getVisibleItems(): GridItem[] {
-    const startIndex = this.#scrollOffset * this.#itemsPerRow;
-    const endIndex = startIndex + this.#maxVisibleRows * this.#itemsPerRow;
-    return this.#items.slice(startIndex, endIndex);
+    // Возвращаем только текущий выбранный элемент
+    return this.#items.slice(this.#scrollOffset, this.#scrollOffset + 1);
   }
 
   #renderVideoItem(item: GridItem, x: number, y: number): void {
@@ -227,42 +206,92 @@ export class VideoGrid {
         "default"
       );
 
-      // Loading indicator or placeholder
+      // Loading indicator for big thumbnails
       if (this.#loadingThumbnails.has(item.id)) {
+        // Center loading text in big thumbnail area
         this.#canvas.text(
-          thumbnailX + 2,
-          thumbnailY + Math.floor(this.#thumbnailHeight / 2),
-          "Loading...",
+          thumbnailX + Math.floor(this.#thumbnailWidth / 2) - 6,
+          thumbnailY + Math.floor(this.#thumbnailHeight / 2) - 3,
+          "🔄 Loading Preview...",
           "yellow"
         );
+        this.#canvas.text(
+          thumbnailX + Math.floor(this.#thumbnailWidth / 2) - 10,
+          thumbnailY + Math.floor(this.#thumbnailHeight / 2) - 1,
+          "Large Preview Mode 160x120",
+          "cyan"
+        );
       } else {
+        // Big placeholder
         this.#canvas.text(
           thumbnailX + Math.floor(this.#thumbnailWidth / 2) - 1,
-          thumbnailY + Math.floor(this.#thumbnailHeight / 2),
+          thumbnailY + Math.floor(this.#thumbnailHeight / 2) - 4,
           "🎬",
           "cyan"
+        );
+        this.#canvas.text(
+          thumbnailX + Math.floor(this.#thumbnailWidth / 2) - 6,
+          thumbnailY + Math.floor(this.#thumbnailHeight / 2) - 2,
+          "BIG PLACEHOLDER",
+          "default"
+        );
+        this.#canvas.text(
+          thumbnailX + Math.floor(this.#thumbnailWidth / 2) - 5,
+          thumbnailY + Math.floor(this.#thumbnailHeight / 2),
+          "160x120 PIXELS",
+          "yellow"
+        );
+        this.#canvas.text(
+          thumbnailX + Math.floor(this.#thumbnailWidth / 2) - 5,
+          thumbnailY + Math.floor(this.#thumbnailHeight / 2) + 2,
+          "High Detail Mode",
+          "green"
         );
       }
     }
 
-    // Text area (next to thumbnail)
-    const textX = thumbnailX + this.#thumbnailWidth + 2;
-    const textAreaWidth = this.#itemWidth - this.#thumbnailWidth - 6;
+    // Text area (next to big thumbnail)
+    const textX = thumbnailX + this.#thumbnailWidth + 5;
+    const textY = thumbnailY + 3;
+    const textAreaWidth = this.#itemWidth - this.#thumbnailWidth - 10;
 
-    // Title (truncated)
-    const maxTitleLength = Math.floor(textAreaWidth / 2) - 2;
-    const truncatedTitle =
-      item.title.length > maxTitleLength
-        ? item.title.substring(0, maxTitleLength - 3) + "..."
-        : item.title;
+    // Title (with proper spacing for huge thumbnails)
+    const maxTitleLength = Math.floor(textAreaWidth / 2);
+    let title = item.title;
 
-    this.#canvas.text(textX, thumbnailY, truncatedTitle, textColor);
+    // Split title into multiple lines if too long
+    const titleLines: string[] = [];
+    while (title.length > maxTitleLength && titleLines.length < 3) {
+      const line = title.substring(0, maxTitleLength);
+      const lastSpace = line.lastIndexOf(" ");
+      if (lastSpace > maxTitleLength * 0.7) {
+        titleLines.push(line.substring(0, lastSpace));
+        title = title.substring(lastSpace + 1);
+      } else {
+        titleLines.push(line);
+        title = title.substring(maxTitleLength);
+      }
+    }
+    if (title.length > 0) {
+      titleLines.push(
+        title.length > maxTitleLength
+          ? title.substring(0, maxTitleLength - 3) + "..."
+          : title
+      );
+    }
+
+    // Render title lines with good spacing
+    titleLines.forEach((line, index) => {
+      this.#canvas.text(textX, textY + index * 2, line, textColor);
+    });
+
+    const nextLineY = textY + titleLines.length * 2 + 2;
 
     // Duration
-    this.#canvas.text(textX, thumbnailY + 2, `⏱️  ${item.duration}`, "green");
+    this.#canvas.text(textX, nextLineY, `⏱️  ${item.duration}`, "green");
 
     // Uploader
-    const maxUploaderLength = Math.floor(textAreaWidth / 2) - 2;
+    const maxUploaderLength = Math.floor(textAreaWidth / 2) - 4;
     const truncatedUploader =
       item.uploader.length > maxUploaderLength
         ? item.uploader.substring(0, maxUploaderLength - 3) + "..."
@@ -270,16 +299,30 @@ export class VideoGrid {
 
     this.#canvas.text(
       textX,
-      thumbnailY + 4,
+      nextLineY + 2,
       `👤 ${truncatedUploader}`,
       "magenta"
     );
 
-    // Views (if available)
+    // Views
     if (item.view_count) {
       const viewsText = this.#formatViews(item.view_count);
-      this.#canvas.text(textX, thumbnailY + 6, `👁️  ${viewsText}`, "default");
+      this.#canvas.text(
+        textX,
+        nextLineY + 4,
+        `👁️  ${viewsText} views`,
+        "default"
+      );
     }
+
+    // Upload date
+    if (item.upload_date) {
+      const uploadDate = new Date(item.upload_date).toLocaleDateString();
+      this.#canvas.text(textX, nextLineY + 6, `📅 ${uploadDate}`, "yellow");
+    }
+
+    // Instructions
+    this.#canvas.text(textX, nextLineY + 8, "Press Enter to play ►", "cyan");
 
     // Selection indicator
     if (item.selected) {

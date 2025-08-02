@@ -28,8 +28,8 @@ export class ImageRenderer {
    */
   async loadImage(
     url: string,
-    width: number = 32,
-    height: number = 24
+    width: number = 160,
+    height: number = 120
   ): Promise<ImageData> {
     const cacheKey = `${url}_${width}x${height}`;
 
