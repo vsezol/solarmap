@@ -31,7 +31,7 @@ let youtubeDownloader = new YouTubeDownloader(
   path.join(__dirname, "..", "temp")
 );
 let youtubeBrowser = new YouTubeBrowser(path.join(__dirname, "..", "temp"));
-let videoGrid = new VideoGrid(canvas);
+let videoGrid = new VideoGrid(canvas, path.join(__dirname, "..", "temp"));
 let searchInterface = new SearchInterface(canvas, keyboard);
 
 let isLoading = false;
@@ -41,7 +41,7 @@ let loadingMessage = "";
 terminal.onResize(() => {
   canvas = new Canvas();
   videoPlayer = new VideoPlayer(canvas);
-  videoGrid = new VideoGrid(canvas);
+  videoGrid = new VideoGrid(canvas, path.join(__dirname, "..", "temp"));
   searchInterface = new SearchInterface(canvas, keyboard);
 });
 

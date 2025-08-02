@@ -3,7 +3,7 @@ import { Keyboard } from "./keyboard.js";
 
 export interface SearchOptions {
   query: string;
-  type: "search" | "trending" | "channel";
+  type: 'search' | 'trending';
 }
 
 export class SearchInterface {
@@ -42,7 +42,7 @@ export class SearchInterface {
         if (this.#inputBuffer.trim()) {
           this.#onSearch?.({
             query: this.#inputBuffer.trim(),
-            type: "search",
+            type: 'search'
           });
           this.hide();
         }
@@ -62,7 +62,7 @@ export class SearchInterface {
         // Get trending videos
         this.#onSearch?.({
           query: "trending",
-          type: "trending",
+          type: 'trending'
         });
         this.hide();
         return true;
@@ -94,7 +94,7 @@ export class SearchInterface {
     const instructions = [
       "Enter search query and press Enter",
       "Press 't' for trending videos",
-      "Press Escape to cancel",
+      "Press Escape to cancel"
     ];
 
     instructions.forEach((instruction, index) => {

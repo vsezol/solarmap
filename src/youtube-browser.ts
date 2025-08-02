@@ -68,7 +68,9 @@ export class YouTubeBrowser {
                     id: info.id,
                     title: info.title || "Unknown Title",
                     duration: this.#formatDuration(info.duration || 0),
-                    thumbnail: info.thumbnail || "",
+                    thumbnail:
+                      info.thumbnail ||
+                      `https://img.youtube.com/vi/${info.id}/mqdefault.jpg`,
                     url: `https://www.youtube.com/watch?v=${info.id}`,
                     uploader: info.uploader || "Unknown",
                     view_count: info.view_count,
@@ -157,7 +159,9 @@ export class YouTubeBrowser {
                     id: info.id,
                     title: info.title || "Unknown Title",
                     duration: this.#formatDuration(info.duration || 0),
-                    thumbnail: info.thumbnail || "",
+                    thumbnail:
+                      info.thumbnail ||
+                      `https://img.youtube.com/vi/${info.id}/mqdefault.jpg`,
                     url: `https://www.youtube.com/watch?v=${info.id}`,
                     uploader: info.uploader || "Unknown",
                     view_count: info.view_count,
