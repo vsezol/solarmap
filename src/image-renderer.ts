@@ -39,12 +39,9 @@ export class ImageRenderer {
     }
 
     try {
-      console.log(`📸 Loading thumbnail: ${url.substring(0, 50)}...`);
-
       // Download image to temp file
       const tempImagePath = path.join(this.#tempDir, `thumb_${Date.now()}.jpg`);
       await this.#downloadImage(url, tempImagePath);
-      console.log(`✅ Downloaded thumbnail to: ${tempImagePath}`);
 
       // Convert image to RGB data
       const imageData = await this.#convertImageToRGB(
@@ -52,7 +49,6 @@ export class ImageRenderer {
         width,
         height
       );
-      console.log(`🎨 Converted image to ${width}x${height} RGB data`);
 
       // Cache the result
       this.#imageCache.set(cacheKey, imageData);
@@ -66,8 +62,7 @@ export class ImageRenderer {
 
       return imageData;
     } catch (error) {
-      console.warn(`❌ Failed to load thumbnail ${url}: ${error}`);
-      // Return placeholder image on error
+      // Silently return placeholder image on error
       return this.#createPlaceholderImage(width, height);
     }
   }

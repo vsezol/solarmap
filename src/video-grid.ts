@@ -18,8 +18,8 @@ export class VideoGrid {
   #itemHeight: number = 50;
   #itemWidth: number;
   #maxVisibleRows: number;
-  #thumbnailWidth: number = 160;
-  #thumbnailHeight: number = 120;
+  #thumbnailWidth: number = Math.floor(160 * 2);
+  #thumbnailHeight: number = Math.floor(120 * 1.75);
   #loadingThumbnails: Set<string> = new Set();
 
   constructor(canvas: Canvas, tempDir: string) {
@@ -47,6 +47,7 @@ export class VideoGrid {
 
   moveUp(): void {
     if (this.#selectedIndex > 0) {
+      this.#canvas.clear(); // Очищаем экран перед переключением
       this.#selectedIndex--;
       this.#updateSelection();
       this.#updateScroll();
@@ -55,6 +56,7 @@ export class VideoGrid {
 
   moveDown(): void {
     if (this.#selectedIndex < this.#items.length - 1) {
+      this.#canvas.clear(); // Очищаем экран перед переключением
       this.#selectedIndex++;
       this.#updateSelection();
       this.#updateScroll();
@@ -96,9 +98,6 @@ export class VideoGrid {
         item.thumbnail
       ) {
         this.#loadingThumbnails.add(item.id);
-        console.log(
-          `🔄 Loading thumbnail for "${item.title}": ${item.thumbnail}`
-        );
 
         try {
           // Load thumbnail image
@@ -114,7 +113,7 @@ export class VideoGrid {
             this.#items[itemIndex].thumbnailData = thumbnailData;
           }
         } catch (error) {
-          console.warn(`Failed to load thumbnail for ${item.title}:`, error);
+          // Silently ignore thumbnail loading errors
         } finally {
           this.#loadingThumbnails.delete(item.id);
         }
@@ -164,25 +163,16 @@ export class VideoGrid {
     const borderColor: Color = item.selected ? "cyan" : "white";
     const textColor: Color = item.selected ? "yellow" : "white";
 
-    // Border
-    this.#canvas.rect(
-      x,
-      y,
-      x + this.#itemWidth,
-      y + this.#itemHeight - 1,
-      borderColor
-    );
+    // // Border
+    // this.#canvas.rect(
+    //   x,
+    //   y,
+    //   x + this.#itemWidth,
+    //   y + this.#itemHeight - 1,
+    //   borderColor
+    // );
 
-    // Background for selected item
-    if (item.selected) {
-      this.#canvas.bgRect(
-        x + 1,
-        y + 1,
-        x + this.#itemWidth - 1,
-        y + this.#itemHeight - 2,
-        "blue"
-      );
-    }
+    // Никакого дополнительного выделения - просто чистый вид
 
     // Thumbnail area
     const thumbnailX = x + 2;
@@ -324,10 +314,7 @@ export class VideoGrid {
     // Instructions
     this.#canvas.text(textX, nextLineY + 8, "Press Enter to play ►", "cyan");
 
-    // Selection indicator
-    if (item.selected) {
-      this.#canvas.text(x + this.#itemWidth - 2, y + 1, "►", "yellow");
-    }
+    // Selection indicator убран - не нужен в режиме одного видео
   }
 
   #renderScrollbar(): void {
