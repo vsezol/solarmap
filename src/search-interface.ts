@@ -3,7 +3,7 @@ import { Keyboard } from "./keyboard.js";
 
 export interface SearchOptions {
   query: string;
-  type: 'search' | 'trending';
+  type: "search" | "trending";
 }
 
 export class SearchInterface {
@@ -39,10 +39,10 @@ export class SearchInterface {
 
     switch (key) {
       case "return":
-        if (this.#inputBuffer.trim()) {
+        if (this.#inputBuffer.length > 0) {
           this.#onSearch?.({
-            query: this.#inputBuffer.trim(),
-            type: 'search'
+            query: this.#inputBuffer,
+            type: "search",
           });
           this.hide();
         }
@@ -56,15 +56,6 @@ export class SearchInterface {
       case "backspace":
         this.#inputBuffer = this.#inputBuffer.slice(0, -1);
         this.render();
-        return true;
-
-      case "t":
-        // Get trending videos
-        this.#onSearch?.({
-          query: "trending",
-          type: 'trending'
-        });
-        this.hide();
         return true;
 
       default:
@@ -93,8 +84,7 @@ export class SearchInterface {
     // Instructions
     const instructions = [
       "Enter search query and press Enter",
-      "Press 't' for trending videos",
-      "Press Escape to cancel"
+      "Press Escape to cancel",
     ];
 
     instructions.forEach((instruction, index) => {
