@@ -12,7 +12,8 @@
   "scripts": {
     "prebuild": "node scripts/prebuild.js",
     "build": "node scripts/build.js",
-    "start": "npm run build && node build/index.js"
+    "start": "npm run build && node build/index.js",
+    "video-demo": "npm run build && node build/video-demo.js"
   },
   "author": "Vsevolod Zolotov | vsezol.com | vsezold@gmail.com",
   "license": "ISC",

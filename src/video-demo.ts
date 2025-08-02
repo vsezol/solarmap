@@ -1,0 +1,85 @@
+#!/usr/bin/env node
+
+import { Canvas } from "./canvas.js";
+import { getSettings } from "./get-settings.js";
+import { Terminal } from "./terminal.js";
+import { VideoPlayer } from "./video-player.js";
+import path from "path";
+import { fileURLToPath } from "url";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const settings = getSettings();
+const terminal = new Terminal();
+
+let canvas = new Canvas();
+let videoPlayer = new VideoPlayer(canvas);
+
+// Handle terminal resize
+terminal.onResize(() => {
+  canvas = new Canvas();
+  videoPlayer = new VideoPlayer(canvas);
+});
+
+const animate = (): void => {
+  canvas.clear();
+
+  // Simply render the video player
+  videoPlayer.render();
+
+  terminal.partialWrite(canvas.frame());
+
+  setTimeout(() => animate(), Math.round(1000 / settings.fps));
+};
+
+async function autoStartVideo(): Promise<void> {
+  try {
+    // Auto-load demo video
+    const videoPath = path.join(__dirname, "..", "media", "test.mp4");
+
+    console.log("Loading video file:", videoPath);
+
+    // Load video with full canvas size
+    await videoPlayer.loadVideo(videoPath, canvas.width, canvas.height);
+
+    console.log(`Loaded ${videoPlayer.totalFrames} frames`);
+    console.log("Starting auto-playback...");
+
+    // Auto-start playback
+    videoPlayer.play();
+  } catch (error) {
+    console.error(
+      "Error loading video:",
+      error instanceof Error ? error.message : String(error)
+    );
+    console.error(
+      "Make sure ffmpeg is installed and video file exists at: ./media/demo.mp4"
+    );
+  }
+}
+
+// Initialize
+terminal.hideCursor();
+
+console.log("Auto Video Player starting...");
+console.log("Video will load and play automatically");
+
+// Start animation loop
+animate();
+
+// Auto-load and play video after 1 second
+setTimeout(() => {
+  autoStartVideo();
+}, 1000);
+
+// Cleanup on process termination
+process.on("SIGINT", () => {
+  videoPlayer.cleanup();
+  process.exit(0);
+});
+
+process.on("SIGTERM", () => {
+  videoPlayer.cleanup();
+  process.exit(0);
+});
