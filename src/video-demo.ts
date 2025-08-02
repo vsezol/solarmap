@@ -36,21 +36,23 @@ const animate = (): void => {
 async function autoStartVideo(): Promise<void> {
   try {
     // Auto-load demo video
-    const videoPath = path.join(__dirname, "..", "media", "test.mp4");
+    const videoPath = path.join(__dirname, "..", "media", "test1.mov");
 
     console.log("Loading video file:", videoPath);
+    console.log("Extracting video frames and audio track...");
 
     // Load video with full canvas size
     await videoPlayer.loadVideo(videoPath, canvas.width, canvas.height);
 
-    console.log(`Loaded ${videoPlayer.totalFrames} frames`);
-    console.log("Starting auto-playback...");
+    console.log(`✓ Loaded ${videoPlayer.totalFrames} frames`);
+    console.log("✓ Audio extraction completed");
+    console.log("🎬 Starting auto-playback with sound...");
 
     // Auto-start playback
     videoPlayer.play();
   } catch (error) {
     console.error(
-      "Error loading video:",
+      "❌ Error loading video:",
       error instanceof Error ? error.message : String(error)
     );
     console.error(
@@ -62,8 +64,8 @@ async function autoStartVideo(): Promise<void> {
 // Initialize
 terminal.hideCursor();
 
-console.log("Auto Video Player starting...");
-console.log("Video will load and play automatically");
+console.log("🎥 Auto Video Player with Sound starting...");
+console.log("Video will load and play automatically with synchronized audio");
 
 // Start animation loop
 animate();
@@ -75,6 +77,7 @@ setTimeout(() => {
 
 // Cleanup on process termination
 process.on("SIGINT", () => {
+  console.log("\n🛑 Stopping video player...");
   videoPlayer.cleanup();
   process.exit(0);
 });

@@ -1,15 +1,22 @@
 import { ChildProcess, spawn } from "child_process";
-import { readFileSync, existsSync, mkdirSync, readdirSync } from "fs";
+import {
+  readFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  unlinkSync,
+} from "fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import { Canvas } from "./canvas.js";
 import { Color } from "./color.js";
+import createPlayer from "play-sound";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 interface VideoFrame {
-  data: Uint8Array;
+  data: Uint8Array; // RGB data (3 bytes per pixel)
   width: number;
   height: number;
 }
@@ -23,6 +30,26 @@ export class VideoPlayer {
   #canvas: Canvas;
   #tempDir: string;
   #intervalId: NodeJS.Timeout | undefined;
+
+  // Audio support
+  #audioPlayer = createPlayer();
+  #audioProcess: ChildProcess | undefined;
+  #hasAudio: boolean = false;
+  #audioFile: string = "";
+  #startTime: number = 0;
+
+  // RGB color palette for terminal colors (more realistic values)
+  #colorPalette: Record<Color, [number, number, number]> = {
+    black: [0, 0, 0],
+    red: [128, 0, 0],
+    green: [0, 128, 0],
+    yellow: [128, 128, 0],
+    blue: [0, 0, 128],
+    magenta: [128, 0, 128],
+    cyan: [0, 128, 128],
+    white: [192, 192, 192],
+    default: [128, 128, 128],
+  };
 
   constructor(canvas: Canvas) {
     this.#canvas = canvas;
@@ -62,10 +89,78 @@ export class VideoPlayer {
     targetWidth?: number,
     targetHeight?: number
   ): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const width = targetWidth || this.#canvas.width;
-      const height = targetHeight || this.#canvas.height;
+    return new Promise(async (resolve, reject) => {
+      try {
+        const width = targetWidth || this.#canvas.width;
+        const height = targetHeight || this.#canvas.height;
 
+        // First, extract audio from video
+        await this.#extractAudio(videoPath);
+
+        // Then extract video frames
+        await this.#extractVideoFrames(videoPath, width, height);
+
+        resolve();
+      } catch (error) {
+        reject(error);
+      }
+    });
+  }
+
+  async #extractAudio(videoPath: string): Promise<void> {
+    return new Promise((resolve, reject) => {
+      this.#audioFile = path.join(this.#tempDir, "video_audio.wav");
+
+      // Extract audio using ffmpeg
+      const ffmpegArgs = [
+        "-i",
+        videoPath,
+        "-vn", // No video
+        "-acodec",
+        "pcm_s16le", // PCM audio codec
+        "-ar",
+        "44100", // Sample rate
+        "-ac",
+        "2", // Stereo
+        "-y", // Overwrite output file
+        this.#audioFile,
+      ];
+
+      const audioProcess = spawn("ffmpeg", ffmpegArgs);
+
+      audioProcess.stderr?.on("data", (data) => {
+        const output = data.toString();
+        if (output.includes("Error") || output.includes("error")) {
+          console.error("FFmpeg audio extraction error:", output);
+        }
+      });
+
+      audioProcess.on("close", (code) => {
+        if (code === 0) {
+          this.#hasAudio = existsSync(this.#audioFile);
+          console.log(`Audio extracted: ${this.#hasAudio ? "Yes" : "No"}`);
+          resolve();
+        } else {
+          console.warn("No audio track found or audio extraction failed");
+          this.#hasAudio = false;
+          resolve(); // Continue without audio
+        }
+      });
+
+      audioProcess.on("error", (error) => {
+        console.warn("Audio extraction failed:", error.message);
+        this.#hasAudio = false;
+        resolve(); // Continue without audio
+      });
+    });
+  }
+
+  async #extractVideoFrames(
+    videoPath: string,
+    width: number,
+    height: number
+  ): Promise<void> {
+    return new Promise((resolve, reject) => {
       // Extract frames using ffmpeg - get RGB data for pixel rendering
       const ffmpegArgs = [
         "-i",
@@ -102,7 +197,7 @@ export class VideoPlayer {
         // Ignore ffmpeg verbose output unless it's an error
         const output = data.toString();
         if (output.includes("Error") || output.includes("error")) {
-          console.error("FFmpeg error:", output);
+          console.error("FFmpeg video error:", output);
         }
       });
 
@@ -126,21 +221,58 @@ export class VideoPlayer {
     width: number,
     height: number
   ): VideoFrame {
-    // Convert RGB to grayscale and create pixel data
-    const data = new Uint8Array(width * height);
+    // Store RGB data directly (3 bytes per pixel)
+    const data = new Uint8Array(frameBuffer);
+    return { data, width, height };
+  }
 
-    for (let i = 0; i < width * height; i++) {
-      const pixelIndex = i * 3;
-      const r = frameBuffer[pixelIndex];
-      const g = frameBuffer[pixelIndex + 1];
-      const b = frameBuffer[pixelIndex + 2];
+  #findClosestColor(r: number, g: number, b: number): Color {
+    // First check if pixel is very dark or very bright
+    const brightness = 0.299 * r + 0.587 * g + 0.114 * b;
 
-      // Convert to grayscale using luminance formula
-      const grayscale = Math.round(0.299 * r + 0.587 * g + 0.114 * b);
-      data[i] = grayscale;
+    if (brightness < 32) return "black";
+    if (brightness > 224) return "white";
+
+    let closestColor: Color = "default";
+    let minDistance = Infinity;
+
+    // Check all colors except black and white (already handled above)
+    const colors: Color[] = [
+      "red",
+      "green",
+      "yellow",
+      "blue",
+      "magenta",
+      "cyan",
+    ];
+
+    for (const color of colors) {
+      const [pr, pg, pb] = this.#colorPalette[color];
+
+      // Use weighted distance that considers human color perception
+      const distance = Math.sqrt(
+        2 * Math.pow(r - pr, 2) +
+          4 * Math.pow(g - pg, 2) +
+          3 * Math.pow(b - pb, 2)
+      );
+
+      if (distance < minDistance) {
+        minDistance = distance;
+        closestColor = color;
+      }
     }
 
-    return { data, width, height };
+    // If no close match found, use intensity-based color
+    if (minDistance > 80) {
+      if (r > g && r > b) return "red";
+      if (g > r && g > b) return "green";
+      if (b > r && b > g) return "blue";
+      if (r > 100 && g > 100) return "yellow";
+      if (r > 100 && b > 100) return "magenta";
+      if (g > 100 && b > 100) return "cyan";
+    }
+
+    return closestColor;
   }
 
   play(): void {
@@ -151,7 +283,34 @@ export class VideoPlayer {
 
     this.#running = true;
     this.#currentFrame = 0;
+    this.#startTime = Date.now();
+
+    // Start audio playback if available
+    if (this.#hasAudio && existsSync(this.#audioFile)) {
+      this.#playAudio();
+    }
+
     this.#startInterval();
+  }
+
+  #playAudio(): void {
+    try {
+      this.#audioProcess = this.#audioPlayer.play(this.#audioFile, (err) => {
+        if (err && this.#running) {
+          console.warn("Audio playback error:", err.message);
+        }
+        // Audio finished - restart if video is still running
+        if (this.#running) {
+          setTimeout(() => {
+            if (this.#running) {
+              this.#playAudio();
+            }
+          }, 100);
+        }
+      });
+    } catch (error) {
+      console.warn("Failed to start audio:", error);
+    }
   }
 
   pause(): void {
@@ -160,6 +319,12 @@ export class VideoPlayer {
       clearInterval(this.#intervalId);
       this.#intervalId = undefined;
     }
+
+    // Stop audio
+    if (this.#audioProcess) {
+      this.#audioProcess.kill();
+      this.#audioProcess = undefined;
+    }
   }
 
   stop(): void {
@@ -167,6 +332,12 @@ export class VideoPlayer {
     this.#currentFrame = 0;
     this.#process?.kill();
     this.#process = undefined;
+
+    // Stop audio
+    if (this.#audioProcess) {
+      this.#audioProcess.kill();
+      this.#audioProcess = undefined;
+    }
   }
 
   nextFrame(): void {
@@ -203,22 +374,20 @@ export class VideoPlayer {
     const frame = this.#frames[this.#currentFrame];
     if (!frame) return;
 
-    // Render each pixel as a point on canvas
+    // Render each pixel using RGB color matching
     for (let y = 0; y < frame.height; y++) {
       for (let x = 0; x < frame.width; x++) {
-        const pixelIndex = y * frame.width + x;
-        const pixelValue = frame.data[pixelIndex];
+        const pixelIndex = (y * frame.width + x) * 3;
+        const r = frame.data[pixelIndex];
+        const g = frame.data[pixelIndex + 1];
+        const b = frame.data[pixelIndex + 2];
 
-        // Only draw pixels that are bright enough (threshold for visibility)
-        if (pixelValue > 30) {
-          // Map grayscale value to color intensity
-          let color: Color = "white";
-          if (pixelValue > 200) color = "white";
-          else if (pixelValue > 150) color = "cyan";
-          else if (pixelValue > 100) color = "blue";
-          else if (pixelValue > 50) color = "magenta";
-          else color = "black";
+        // Calculate brightness to determine if pixel should be rendered
+        const brightness = 0.299 * r + 0.587 * g + 0.114 * b;
 
+        // Only render pixels that are bright enough
+        if (brightness > 20) {
+          const color = this.#findClosestColor(r, g, b);
           this.#canvas.set(x, y, color);
         }
       }
@@ -236,7 +405,19 @@ export class VideoPlayer {
 
         // Loop the video automatically
         if (this.#currentFrame === 0) {
-          // Video completed one loop - keep playing
+          // Video completed one loop - restart audio if needed
+          this.#startTime = Date.now();
+          if (this.#hasAudio && existsSync(this.#audioFile)) {
+            if (this.#audioProcess) {
+              this.#audioProcess.kill();
+              this.#audioProcess = undefined;
+            }
+            setTimeout(() => {
+              if (this.#running) {
+                this.#playAudio();
+              }
+            }, 50);
+          }
         }
       }
     }, 1000 / this.#fps);
@@ -252,12 +433,17 @@ export class VideoPlayer {
   cleanup(): void {
     this.stop();
 
-    // Clean up temp files (optional)
+    // Clean up temp files including audio
     try {
       if (existsSync(this.#tempDir)) {
         const files = readdirSync(this.#tempDir);
         files.forEach((file) => {
-          // Remove temp files if needed
+          try {
+            const filePath = path.join(this.#tempDir, file);
+            unlinkSync(filePath);
+          } catch (error) {
+            // Ignore individual file cleanup errors
+          }
         });
       }
     } catch (error) {
