@@ -18,8 +18,8 @@ export class VideoGrid {
   #itemHeight: number = 50;
   #itemWidth: number;
   #maxVisibleRows: number;
-  #thumbnailWidth: number = Math.floor(160 * 2);
-  #thumbnailHeight: number = Math.floor(120 * 1.75);
+  #thumbnailWidth: number = Math.floor(160);
+  #thumbnailHeight: number = Math.floor(120);
   #loadingThumbnails: Set<string> = new Set();
 
   constructor(canvas: Canvas, tempDir: string) {
